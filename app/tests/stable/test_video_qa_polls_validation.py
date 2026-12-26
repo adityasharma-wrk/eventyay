@@ -6,7 +6,7 @@ from asgiref.sync import async_to_sync
 from django.utils.timezone import now
 from django_scopes import scopes_disabled
 
-from eventyay.base.models import Event, Organizer, Poll, PollOption, Room, RoomQuestion, User
+from eventyay.base.models import Event, Organizer, Poll, PollOption, PollVote, Room, RoomQuestion, User
 from eventyay.base.services.question import (
     MAX_QUESTION_LENGTH,
     QuestionValidationError,
@@ -205,6 +205,39 @@ def test_poll_module_rejects_vote_on_closed_poll(monkeypatch, keep_db_connection
     assert len(consumer.errors) == 1
     assert consumer.errors[0]['code'] == 'poll.vote'
     assert 'not open' in consumer.errors[0]['message'].lower()
+
+
+@pytest.mark.django_db
+def test_poll_vote_malformed_option_preserves_existing_vote_and_hides_raw_error(monkeypatch, keep_db_connection_open):
+    event, room, user = _create_video_room_fixture()
+    _allow_all_permissions(monkeypatch, event)
+
+    with scopes_disabled():
+        poll = Poll.objects.create(
+            room=room,
+            content='Best language?',
+            state=Poll.States.OPEN,
+        )
+        option = PollOption.objects.create(poll=poll, order=1, content='Python')
+        PollVote.objects.create(option=option, sender=user)
+
+    consumer = FakeConsumer(event, user, room)
+    module = PollModule(consumer)
+
+    async_to_sync(module.vote)(
+        {
+            'room': str(room.id),
+            'id': str(poll.id),
+            'options': ['not-a-valid-uuid'],
+        }
+    )
+
+    assert len(consumer.successes) == 0
+    assert len(consumer.errors) == 1
+    assert consumer.errors[0]['code'] == 'poll.vote'
+    assert consumer.errors[0]['message'] == 'Could not submit vote.'
+    with scopes_disabled():
+        assert PollVote.objects.filter(option=option, sender=user).count() == 1
 
 
 @pytest.mark.django_db

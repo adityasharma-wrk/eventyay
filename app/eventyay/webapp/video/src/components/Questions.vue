@@ -108,6 +108,7 @@ export default {
 		},
 		cancelAsking() {
 			this.submitError = null
+			this.questionQueued = false
 			this.showAskingForm = false
 		},
 		getErrorMessage(error) {

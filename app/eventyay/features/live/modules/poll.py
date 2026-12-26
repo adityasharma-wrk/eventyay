@@ -167,8 +167,9 @@ class PollModule(BaseModule):
         except Poll.DoesNotExist:
             await self.consumer.send_error('poll.vote', message='Poll is not open for voting.')
             return
-        except Exception as e:
-            await self.consumer.send_error('poll.vote', message=str(e))
+        except Exception:
+            logger.warning('Failed to record poll vote', exc_info=True)
+            await self.consumer.send_error('poll.vote', message='Could not submit vote.')
             return
 
         await self.consumer.send_success({'poll': poll})
